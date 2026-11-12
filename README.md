@@ -1,3 +1,135 @@
+# Hybrid Mamba Codec Distillation
+ 
+Distilling a pre-trained transformer neural audio codec into a **hybrid Mamba-2 / attention** student that streams arbitrarily long audio with **constant memory**, while emitting nearly the same tokens as the teacher.
+ 
+> Status: in development. Target: experiments frozen **Dec 20, 2026**, paper draft by **Dec 31, 2026**.
+> Target venue: Interspeech / ICASSP.
+ 
+---
+ 
+## Idea in one paragraph
+ 
+Transformer-based codecs (e.g. Mimi, DAC) pay quadratic compute and a growing KV cache on long audio. Mamba-2 uses a fixed-size recurrent state, so memory stays flat at any length. We replace selected self-attention layers with Mamba-2 blocks, copy over everything that doesn't change (embeddings, convs, norms, MLPs), and train the student by staged knowledge distillation instead of from scratch.
+ 
+## Contributions (planned)
+ 
+1. A staged attention-to-SSM distillation recipe for neural audio codecs.
+2. A sensitivity-based method for choosing which attention layers to keep.
+3. A token-compatible student that streams unbounded audio with fixed memory, with a long-context evaluation (1 / 5 / 30 min).
+## Method overview
+ 
+| Stage | What it does |
+|---|---|
+| Stage 1 | Per-block mixing-layer alignment: each Mamba block learns to match its attention block |
+| Stage 2 | Full-stack hidden-state alignment |
+| Stage 3 | End-to-end fine-tune: output distillation + multi-scale mel/STFT loss |
+ 
+The teacher's quantizer and codebooks are **frozen**, and we track token-agreement rate against the teacher.
+ 
+## Evaluation
+ 
+- **Quality:** PESQ, STOI, ViSQOL, mel distance, SI-SDR, UTMOS
+- **Compatibility:** token agreement rate vs. teacher
+- **Efficiency:** peak VRAM and RTF vs. input length, streaming latency
+- **Long-context:** quality vs. duration (1 / 5 / 30 min)
+- **Baselines / ablations:** hybrid from scratch, ratio sweep (1:1, 3:1, 7:1) vs. sensitivity-based placement, with and without Stage 1 / Stage 2
+---
+ 
+## Repository layout
+ 
+```
+hybrid-mamba-codec/
+├── configs/        # YAML per experiment (ratio, loss weights, seeds)
+├── src/
+│   ├── models/     # Mamba block, hybrid student, weight mapping   (Dewang)
+│   ├── distill/    # stage 1/2/3 training, teacher caching          (Dewang)
+│   ├── data/       # preprocessing, loaders                         (Anees)
+│   └── eval/       # metrics, efficiency benchmarks                 (Anees)
+├── scripts/        # one shell script per experiment
+├── notebooks/      # plots for the paper
+├── paper/          # LaTeX
+├── docs/           # TIMELINE.md, novelty note, decision log
+└── README.md
+```
+ 
+## Setup
+ 
+Requires an NVIDIA GPU with bf16 support (Ampere or newer; developed on an RTX 3050). Use **Linux or WSL2**: `mamba-ssm` is hard to build on native Windows.
+ 
+```bash
+# 1. Environment
+conda create -n hmc python=3.10 -y
+conda activate hmc
+ 
+# 2. PyTorch (match your CUDA version)
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+ 
+# 3. Mamba kernels (may take a while to compile)
+pip install causal-conv1d mamba-ssm
+ 
+# 4. Project dependencies
+pip install -r requirements.txt
+ 
+# 5. Sanity check: Mamba-2 forward/backward in bf16
+python scripts/check_mamba.py
+```
+ 
+> Run step 5 before anything else. If the build fails, use a pinned wheel or Docker image, or train on a rented GPU.
+ 
+## Usage
+ 
+```bash
+# Cache teacher features (selected layers + tokens)
+python -m src.distill.cache_teacher --config configs/cache.yaml
+ 
+# Stage 1 -> 2 -> 3 distillation
+python -m src.distill.train --config configs/stage1.yaml
+python -m src.distill.train --config configs/stage2.yaml
+python -m src.distill.train --config configs/stage3.yaml
+ 
+# Evaluate
+python -m src.eval.run --ckpt checkpoints/hybrid_3to1.pt --config configs/eval.yaml
+```
+ 
+*(Commands are placeholders until the code lands. Update as scripts are written.)*
+ 
+## Working rules
+ 
+- One branch per task (`dewang/stage1`, `anees/eval-v1`), small PRs into `main`, review each other's PRs.
+- Every experiment = a committed config file + a W&B run. No running from uncommitted edits.
+- Tag the commit behind each paper result (`git tag results-v1`).
+- **Never commit** datasets, cached features, or checkpoints. They are in `.gitignore`. Store checkpoints on Hugging Face Hub and cached features on a shared drive or DVC.
+## Team
+ 
+| Name | Role |
+|---|---|
+| Dewang | Model and training (`src/models`, `src/distill`) |
+| Anees | Data, evaluation and paper (`src/data`, `src/eval`, `paper`) |
+ 
+## Timeline
+ 
+Full plan with ticket IDs: [`docs/TIMELINE.md`](docs/TIMELINE.md).
+ 
+| Week | Dates | Focus |
+|---|---|---|
+| 1 | Nov 13 to 19 | Scope, setup, teacher choice |
+| 2 | Nov 20 to 26 | Student architecture, feature cache |
+| 3 | Nov 27 to Dec 3 | First distillation, go/no-go |
+| 4 | Dec 4 to 10 | End-to-end, layer sensitivity |
+| 5 | Dec 11 to 17 | Final runs, baselines |
+| 6 | Dec 18 to 24 | Freeze Dec 20, write |
+| 7 | Dec 25 to 31 | Polish, release |
+ 
+## Datasets and teacher
+ 
+- **Teacher:** TBD (Mimi or DAC), decided in Week 1.
+- **Data:** VCTK, LibriSpeech subset, plus a long-form set for the 1 / 5 / 30 min tests.
+## License and citation
+ 
+TBD before public release. Citation entry will be added with the paper.
+
+
+
 # Project Timeline: Nov 13 to Dec 31, 2026
  
 **Dewang** = model and training, **Anees** = data, eval and paper.
