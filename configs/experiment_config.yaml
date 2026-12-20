@@ -1,0 +1,22 @@
+model:
+  name: mimi
+  num_layers: 8
+
+experiment:
+  seeds: [42, 123, 456]
+  training_steps: 3000
+  batch_size: 4
+  learning_rate: 0.0001
+
+distillation:
+  objectives:
+    - activation_mse
+    - quantizer_aware
+
+evaluation:
+  metrics:
+    - activation_mse
+    - token_agreement
+    - log_spectral_distance
+    - latency
+    - gpu_memory

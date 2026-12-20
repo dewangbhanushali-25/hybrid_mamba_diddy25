@@ -1,0 +1,12 @@
+torch
+torchaudio
+transformers
+numpy
+scipy
+pandas
+matplotlib
+librosa
+soundfile
+scikit-learn
+jupyter
+pyyaml
